@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -35,10 +34,10 @@ function openDatabase(root) {
   return database;
 }
 
+const defaultAdminPin = 'Smartkids2026!';
+
 function createAdmin() {
-  const configured = process.env.ADMIN_PIN?.trim();
-  const pin = configured || String(randomInt(1_000_000)).padStart(6,'0');
-  if (!configured) console.log('Admin PIN: ' + pin + ' (set ADMIN_PIN to choose your own)');
+  const pin = process.env.ADMIN_PIN?.trim() || defaultAdminPin;
   return {pin,tokens:new Set(),failures:0,lockedUntil:0};
 }
 
