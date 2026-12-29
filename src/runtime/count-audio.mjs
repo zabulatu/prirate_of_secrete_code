@@ -26,9 +26,9 @@ const voices = {
   blocks:{
     locale:'en-US',
     words:['forward','turn left','turn right'],
-    asset:'/assets/pirate-block-voice-en.mp3',
-    // The recording preserves the voice's pitch and leaves room for each word ending.
-    clips:[[0, 1.02], [1.02, 1.62], [2.64, 1.45]],
+    asset:'/assets/kid-block-voice-en.m4a',
+    // A bright child voice; the gaps between clips absorb AAC decoder padding.
+    clips:[[.05, .8], [.95, 1.04], [2.09, .79]],
     fallbackRate:.64
   },
   enExtended:{
