@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../',import.meta.url));
 const { values } = parseArgs({
   options:{
     host:{type:'string',default:'0.0.0.0'},
-    port:{type:'string',default:'4173'}
+    port:{type:'string',default:process.env.PORT || '4173'}
   }
 });
 const port = Number(values.port);
