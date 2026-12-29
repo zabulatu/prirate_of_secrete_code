@@ -41,6 +41,16 @@ function createAdmin() {
   return {pin,tokens:new Set(),failures:0,lockedUntil:0};
 }
 
+// A hosting proxy handles HTTPS and may change the host before the request arrives here.
+function publicOrigin({headers,socket}) {
+  const forwarded = name => headers[name]?.split(',')[0].trim();
+  const host = forwarded('x-forwarded-host') || headers.host;
+  const {origin} = headers;
+  if (origin === 'https://' + host || origin === 'http://' + host) return origin;
+  const secure = socket.encrypted || forwarded('x-forwarded-proto') === 'https';
+  return (secure ? 'https' : 'http') + '://' + host;
+}
+
 export function createCompetitionApi(root) {
   const database = openDatabase(root);
   const env = {
@@ -65,8 +75,7 @@ export function createCompetitionApi(root) {
     if (!incoming.url?.startsWith('/api/')) return next();
     try {
       const { method, headers } = incoming;
-      const protocol = incoming.socket.encrypted ? 'https' : 'http';
-      const url = new URL(incoming.url,protocol + '://' + headers.host);
+      const url = new URL(incoming.url,publicOrigin(incoming));
       const options = {method,headers};
       if (method !== 'GET' && method !== 'HEAD') {
         options.body = incoming;
