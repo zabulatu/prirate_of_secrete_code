@@ -3,13 +3,14 @@ import {normalTotal, maxStars, captainStars, navigatorStars, maxRetries, maxLeve
   validLevelTime, validAttempt, summarize} from './score.mjs';
 import {modes, islandModes, islands, dinoIsland, dragonIsland, krakenIsland, kraken, commands, offsets, headings, arrows,
   currentCourseVersion, legacyCourseVersion, finalChallenge, createCourse, getRoute,
-  seededPicker, validFinalChallengeProgram} from './routes.mjs';
+  seededPicker, validFinalChallengeProgram, validLevels, stages, stageKey} from './routes.mjs';
 import {renderTeamRoster} from './team-roster.mjs';
 import {speakCount, speakProgramBlock, stopCountAudio, prepareCountdownAudio, playRoundCountdown} from './count-audio.mjs';
 import {setBackgroundMusic} from './background-music.mjs';
 import {playBlockTap,prepareFireClearAudio,playFireClearAudio} from './block-audio.mjs';
 import {mountBlockDemo} from './block-demo.mjs';
 import {mountProgramDrag} from './program-drag.mjs';
+import {mountLevelEditor} from './level-editor.mjs';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -23,10 +24,10 @@ const roundId = new URLSearchParams(location.search).get('round');
 const inRound = roundId !== null;
 const roundScoresHref = inRound ? './scores.html?round=' + encodeURIComponent(roundId) : null;
 const storageKey = 'codesanook-pirate-modes-v1' + (inRound ? ':round:' + roundId : '');
-const screens = ['home','block-demo','name','waiting','countdown','islands','modes','kraken','levels','game','sword','pearl','summary'];
+const screens = ['home','block-demo','name','waiting','countdown','islands','modes','kraken','levels','game','sword','pearl','summary','editor'];
 const screenTracks = {
   home:'menu', name:'menu', waiting:'menu', islands:'menu',
-  kraken:'kraken', sword:'sword', pearl:'sword', summary:'results'
+  editor:'menu', kraken:'kraken', sword:'sword', pearl:'sword', summary:'results'
 };
 const dinoCast = {
   flyer:{name:'ปีกฟ้า', art:'dino-flyer', footprint:'footprint-flyer'},
@@ -62,8 +63,26 @@ const krakenDiveDuration = 5200;
 const TILE = 100;
 const STRIDE = 105;
 
+function readLevelSet(value) {
+  return {id:Number.isSafeInteger(value?.id) && value.id > 0 ? value.id : 0,levels:validLevels(value?.levels)};
+}
+
+async function fetchLevelSet() {
+  try {
+    const response = await fetch('/api/levels',{signal:AbortSignal.timeout(2500)});
+    return response.ok ? readLevelSet(await response.json()) : null;
+  } catch {
+    // The built-in or last saved levels remain playable without the server.
+    return null;
+  }
+}
+
+// Competition rounds receive their own fixed set when a team joins.
+let latestLevelSet = inRound ? null : await fetchLevelSet();
+
 function newCampaign() {
   return {
+    levelSet:latestLevelSet ?? readLevelSet(null),
     id:createCampaignId(),
     nickname:'',
     variedRoutes:!inRound,
@@ -82,7 +101,7 @@ function profileKey(nickname) {
 }
 
 function courseFor(run) {
-  return createCourse(run.variedRoutes ? (roundId ?? run.id) : null,run.courseVersion);
+  return createCourse(run.variedRoutes ? (roundId ?? run.id) : null,run.courseVersion,run.levelSet.levels);
 }
 
 function stageRecords(run, island, mode) {
@@ -124,6 +143,7 @@ function loadCampaign(nickname = '') {
         && oldFinale.length === modes.hard.count && oldFinale.every(Boolean));
       // An old solo result may already exist on the server under its original ID.
       if (!(upgraded && mayHaveSaved) && typeof saved.id === 'string' && /^[\da-f-]{36}$/i.test(saved.id)) data.id = saved.id;
+      if (!latestLevelSet) data.levelSet = readLevelSet(saved.levelSet);
       const savedCourse = courseFor(data);
       for (let i = 0; i < islands.length; i++) {
         for (const mode of islandModes) {
@@ -139,8 +159,10 @@ function loadCampaign(nickname = '') {
         }
       }
       if (savedVersion === currentCourseVersion) {
-        data.kraken = data.kraken.map((_,level) =>
-          restoreChallenge(level,saved.kraken?.[level],savedCourse,data.courseVersion));
+        // A result that is already on the server stays complete if a level changes later.
+        data.kraken = data.kraken.map((_,level) => saved.saved === true && validLevelTime(saved.kraken?.[level]?.ms)
+          ? saved.kraken[level]
+          : restoreChallenge(level,saved.kraken?.[level],savedCourse,data.courseVersion));
       }
       data.includeChallengeTime = inRound ? saved.includeChallengeTime === true : true;
       const final = finalChallenge(data.courseVersion);
@@ -214,6 +236,7 @@ fruit.alt = 'ผลไม้วิเศษ';
 lemur.append(lemurImage,fruit);
 
 function persist(run = campaign) {
+  if (run.sandbox) return;
   try {
     const data = JSON.stringify(run);
     if (run === campaign) localStorage.setItem(storageKey,data);
@@ -233,16 +256,17 @@ function treasureCount(island) {
 
 function islandOpen(island) {
   return roundReadyToPlay && island >= 0 && island < islands.length
-    && campaign.islands.slice(0,island).every((_,i) => requiredComplete(i));
+    && (campaign.sandbox || campaign.islands.slice(0,island).every((_,i) => requiredComplete(i)));
 }
 
 function krakenOpen() {
-  return campaign.courseVersion === currentCourseVersion && islandOpen(dragonIsland) && requiredComplete(dragonIsland);
+  return campaign.courseVersion === currentCourseVersion && islandOpen(dragonIsland)
+    && (campaign.sandbox || requiredComplete(dragonIsland));
 }
 
 function modeOpen(island, mode) {
   if (island === krakenIsland) return mode === 'escape' && krakenOpen();
-  return islandOpen(island) && islandModes.includes(mode) && (mode !== 'hard' || requiredComplete(island));
+  return islandOpen(island) && islandModes.includes(mode) && (mode !== 'hard' || campaign.sandbox || requiredComplete(island));
 }
 
 function stageCleared(island, mode, record) {
@@ -252,7 +276,8 @@ function stageCleared(island, mode, record) {
 
 function stageOpen(island, mode, level) {
   return modeOpen(island,mode) && level >= 0 && level < modes[mode].count
-    && stageRecords(campaign,island,mode).slice(0,level).every(record => stageCleared(island,mode,record));
+    && (campaign.sandbox
+      || stageRecords(campaign,island,mode).slice(0,level).every(record => stageCleared(island,mode,record)));
 }
 
 function campaignComplete() {
@@ -292,6 +317,7 @@ function showScreen(next, focus) {
   }
   screen = next;
   for (const name of screens) $(name + '-screen').hidden = name !== next;
+  syncAdminBar();
   syncBackgroundMusic();
   if (focus) $(focus).focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -302,6 +328,10 @@ function showHome() {
 }
 
 function showName(blank = false) {
+  if (campaign.sandbox) {
+    showIslands();
+    return;
+  }
   $('team-name').value = blank ? '' : campaign.nickname;
   $('name-message').textContent = '';
   showScreen('name','name-title');
@@ -323,8 +353,21 @@ async function selectTeam(event) {
     input.focus();
     return;
   }
+  if (!inRound) {
+    submit.disabled = true;
+    latestLevelSet = await fetchLevelSet() ?? latestLevelSet;
+    submit.disabled = false;
+    if (screen !== 'name') return;
+  }
   const useCurrent = campaign.nickname === teamName || (!inRound && !campaign.nickname);
   const next = useCurrent ? campaign : loadCampaign(teamName);
+  if (useCurrent && !inRound && latestLevelSet && next.levelSet.id !== latestLevelSet.id) {
+    next.levelSet = latestLevelSet;
+    const updated = courseFor(next);
+    if (!next.saved) {
+      next.kraken = next.kraken.map((record,level) => restoreChallenge(level,record,updated,next.courseVersion));
+    }
+  }
   let started = !inRound;
   if (inRound) {
     prepareCountdownAudio();
@@ -350,6 +393,7 @@ async function selectTeam(event) {
       started = joined.started === true;
       next.variedRoutes = joined.variedRoutes === true;
       next.includeChallengeTime = joined.includeChallengeTime === true;
+      next.levelSet = readLevelSet(joined.levelSet);
       next.courseVersion = joined.courseVersion === currentCourseVersion ? currentCourseVersion : legacyCourseVersion;
     } catch {
       $('name-message').textContent = 'เข้ารอบไม่ได้ ลองกดบันทึกอีกครั้ง';
@@ -490,6 +534,7 @@ function stageTrail(coordinates, orientation) {
 
 function showIslands(focusIsland = null) {
   $('islands-results').hidden = !campaignComplete();
+  $('back-name').hidden = Boolean(campaign.sandbox);
   const hasKraken = campaign.courseVersion === currentCourseVersion;
   const destinations = hasKraken ? [...islands,kraken] : islands;
   const stops = hasKraken ? voyageStops : originalVoyageStops;
@@ -626,7 +671,7 @@ function showLevels(island, mode) {
       startLabel.setAttribute('aria-hidden','true');
       button.append(startLabel);
     }
-    if (!cleared && !button.disabled) button.setAttribute('aria-current','step');
+    if (!cleared && !button.disabled && !campaign.sandbox) button.setAttribute('aria-current','step');
     button.onclick = () => openStage(island,mode,level);
     return button;
   });
@@ -952,6 +997,7 @@ function syncControls() {
     else button.removeAttribute('aria-description');
   }
   syncSpeedControls();
+  syncAdminBar();
 }
 
 function updateProgram(next) {
@@ -1568,7 +1614,7 @@ function showSummary() {
     ? 'สะสมสมบัติ 4 ชิ้น'
     : 'สมบัติ ' + islands.reduce((total,_,i) => total + treasureCount(i),0)
       + '/' + (islands.length * treasuresPerIsland);
-  $('result-note').textContent = campaign.saved ? 'บันทึกผลแล้ว'
+  $('result-note').textContent = campaign.sandbox ? 'โหมด Admin ไม่บันทึกผล' : campaign.saved ? 'บันทึกผลแล้ว'
     : hasResults ? 'กำลังบันทึกผล…'
       : 'บันทึกผล Normal แล้ว ' + attempts.length + '/' + normalTotal + ' ด่าน เล่นด่านที่เหลือเพื่อรับดาว';
   $('retry-save').hidden = true;
@@ -1590,7 +1636,7 @@ async function saveResult() {
     const result = await fetch('/api/results',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:run.id,nickname:run.nickname,attempts,roundId,
+      body:JSON.stringify({id:run.id,nickname:run.nickname,attempts,roundId,levelSetId:run.levelSet.id,
         courseVersion:run.courseVersion,challengePrograms,challengeTimes:finalChallengeTimes(run)})
     });
     if (!result.ok) throw new Error('Save failed');
@@ -1608,6 +1654,152 @@ async function saveResult() {
     }
   }
 }
+
+let adminToken = null;
+const levelEditor = mountLevelEditor(commandIcon,saveLevel);
+
+function syncAdminBar() {
+  const active = Boolean(campaign.sandbox);
+  document.documentElement.classList.toggle('admin-mode',active);
+  $('admin-bar').hidden = !active;
+  if (!active) return;
+  const playing = screen === 'game' && Boolean(game);
+  // Leaving during a run would let the finished run pull the player back.
+  const busy = playing && (game.busy || game.complete);
+  const index = playing ? stages.findIndex(item => stageKey(item) === stageKey(game)) : -1;
+  $('admin-previous').hidden = $('admin-skip').hidden = !playing;
+  $('admin-previous').disabled = busy || index === 0;
+  $('admin-skip').disabled = busy;
+  $('admin-edit').hidden = screen === 'editor';
+  $('admin-edit').textContent = playing ? 'แก้ด่านนี้' : 'แก้ไขด่าน';
+  $('admin-edit').disabled = $('admin-exit').disabled = busy;
+  $('admin-map').hidden = screen !== 'editor';
+}
+
+function startAdmin() {
+  campaign = {...newCampaign(),sandbox:true,variedRoutes:false};
+  course = courseFor(campaign);
+  game = null;
+  revealedIsland = null;
+  selectedIsland = 0;
+  levelEditor.reset(campaign.levelSet.levels);
+  showIslands();
+}
+
+function leaveAdmin() {
+  if (levelEditor.hasDrafts() && !confirm('มีด่านที่ยังไม่บันทึก ออกโดยไม่บันทึกหรือไม่')) return;
+  showHome();
+  adminToken = null;
+  campaign = loadCampaign();
+  course = courseFor(campaign);
+  game = null;
+  revealedIsland = null;
+  syncAdminBar();
+}
+
+async function loginAdmin(event) {
+  event.preventDefault();
+  const input = $('admin-pin');
+  const submit = $('admin-submit');
+  if (submit.disabled) return;
+  const message = $('admin-login-message');
+  submit.disabled = true;
+  message.textContent = 'กำลังตรวจรหัส…';
+  try {
+    const response = await fetch('/api/admin/login',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({pin:input.value.trim()})
+    });
+    if (!response.ok) {
+      message.textContent = response.status === 401 ? 'รหัสไม่ถูกต้อง'
+        : response.status === 429 ? 'ใส่รหัสผิดหลายครั้ง รอ 30 วินาทีแล้วลองใหม่' : 'เข้าโหมด Admin ไม่ได้ ลองอีกครั้ง';
+      input.select();
+      return;
+    }
+    const {token,levelSet} = await response.json();
+    adminToken = token;
+    $('admin-login').close();
+    // Signing in again after the server restarts must keep unsaved levels.
+    if (!campaign.sandbox) {
+      latestLevelSet = readLevelSet(levelSet);
+      startAdmin();
+    }
+  } catch {
+    message.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง';
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function openAdminLogin(message = '') {
+  $('admin-pin').value = '';
+  $('admin-login-message').textContent = message;
+  $('admin-login').showModal();
+}
+
+async function saveLevel(key, level) {
+  try {
+    const response = await fetch('/api/levels',{
+      method:'PUT',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer ' + adminToken},
+      body:JSON.stringify({key,level})
+    });
+    if (response.status === 401) {
+      openAdminLogin('ใส่รหัสอีกครั้ง แล้วกดบันทึกใหม่');
+      return {error:'ยังไม่ได้บันทึก ต้องเข้าโหมด Admin ใหม่'};
+    }
+    if (!response.ok) throw new Error('Save failed');
+    latestLevelSet = readLevelSet(await response.json());
+    return {levels:latestLevelSet.levels};
+  } catch {
+    return {error:'บันทึกไม่สำเร็จ ลองอีกครั้ง'};
+  }
+}
+
+function openAdminStage(stage) {
+  campaign.levelSet = {id:0,levels:levelEditor.levels()};
+  course = courseFor(campaign);
+  selectedIsland = stage.island;
+  openStage(stage.island,stage.mode,stage.level);
+}
+
+function moveAdminStage(change) {
+  if (!campaign.sandbox || screen !== 'game' || game.busy || game.complete) return;
+  const {island,mode,level,route} = game;
+  if (change > 0) {
+    stageRecords(campaign,island,mode)[level] ??= mode === 'normal' ? {ms:0,retries:0}
+      : isFinalChallenge(island,mode) ? {program:route.program,ms:0} : true;
+  }
+  const next = stages[stages.findIndex(item => stageKey(item) === stageKey(game)) + change];
+  if (next) openAdminStage(next);
+  else showIslands();
+}
+
+function openLevelEditor() {
+  const stage = screen === 'game' ? game
+    : screen === 'levels' || screen === 'modes' ? stages.find(item => item.island === selectedIsland
+      && (screen === 'modes' || item.mode === $('levels-screen').dataset.lesson))
+      : levelEditor.stage();
+  // The board needs its on-screen size before it is drawn.
+  showScreen('editor','editor-title');
+  levelEditor.open(stage);
+}
+
+$('open-admin').hidden = inRound;
+$('open-admin').onclick = () => openAdminLogin();
+$('admin-login-form').addEventListener('submit',loginAdmin);
+$('admin-cancel').onclick = () => $('admin-login').close();
+$('admin-previous').onclick = () => moveAdminStage(-1);
+$('admin-skip').onclick = () => moveAdminStage(1);
+$('admin-edit').onclick = openLevelEditor;
+$('admin-map').onclick = () => {
+  campaign.levelSet = {id:0,levels:levelEditor.levels()};
+  course = courseFor(campaign);
+  showIslands();
+};
+$('admin-exit').onclick = leaveAdmin;
+$('editor-test').onclick = () => openAdminStage(levelEditor.stage());
 
 if (inRound) {
   $('round-link').href = roundScoresHref;

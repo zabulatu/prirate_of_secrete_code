@@ -232,7 +232,65 @@ function chooseStages(levels, pick, recentCounts) {
   });
 }
 
-export function createCourse(seed, version = currentCourseVersion) {
+export const stages = [
+  ...islands.flatMap((_,island) => islandModes.flatMap(mode =>
+    Array.from({length:modes[mode].count},(_,level) => ({island,mode,level})))),
+  ...Array.from({length:modes.escape.count},(_,level) => ({island:krakenIsland,mode:'escape',level}))
+];
+export const maxLevelBlocks = 24;
+
+export function stageKey({island,mode,level}) {
+  return island + ':' + mode + ':' + level;
+}
+
+// A level is stored as its starting heading and the program that solves it.
+export function drawLevel({direction,program}) {
+  return makeRoute(program.split(/[LR]/).map(run => run.length),direction,program.match(/[LR]/g) ?? []);
+}
+
+export function levelProblem(island, level) {
+  const {direction,program} = level ?? {};
+  if (!Number.isInteger(direction) || direction < 0 || direction > 3
+    || typeof program !== 'string' || !/^[FLR]*$/.test(program)) return 'ข้อมูลด่านไม่ถูกต้อง';
+  if (program.length > maxLevelBlocks) return 'ใช้ได้ไม่เกิน ' + maxLevelBlocks + ' บล็อก';
+  if (program.replace(/[LR]/g,'').length < 2) return 'ต้องเดินอย่างน้อย 2 ช่อง';
+  if (!/^F.*F$/.test(program)) return 'ต้องเริ่มและจบด้วย Forward';
+  if (/[LR]{2}/.test(program)) return 'ต้องมี Forward คั่นระหว่างการเลี้ยว';
+  const {path} = drawLevel(level);
+  if (new Set(path.map(String)).size !== path.length) return 'เส้นทางทับกัน';
+  // These boards have no walls, so touching paths would open a shortcut.
+  if ((island === 0 || island === krakenIsland) && !hasClearWalkway(path)) return 'เส้นทางชิดกันเกินไป เว้นอย่างน้อย 1 ช่อง';
+  return null;
+}
+
+export function validLevels(value) {
+  return Object.fromEntries(stages.flatMap(stage => {
+    const key = stageKey(stage);
+    const level = value?.[key];
+    return level && !levelProblem(stage.island,level)
+      ? [[key,{direction:level.direction,program:level.program}]] : [];
+  }));
+}
+
+function applyLevels(course, levels) {
+  const custom = validLevels(levels);
+  if (!Object.keys(custom).length) return course;
+  return course.map((chapter,island) => Object.fromEntries(Object.entries(chapter).map(([mode,routes]) =>
+    [mode,routes.map((route,level) => {
+      const replacement = custom[stageKey({island,mode,level})];
+      if (!replacement) return route;
+      const drawn = drawLevel(replacement);
+      return island === krakenIsland ? {...drawn,blocks:Object.keys(commands)} : drawn;
+    })]
+  )));
+}
+
+export function createCourse(seed, version = currentCourseVersion, levels = {}) {
+  const course = generateCourse(seed,version);
+  return version === legacyCourseVersion ? course : applyLevels(course,levels);
+}
+
+function generateCourse(seed, version) {
   const {standard,variants} = version === legacyCourseVersion ? originalCourses : currentCourses;
   if (!seed) return standard;
   const pick = seededPicker(seed);

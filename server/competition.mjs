@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -34,9 +35,17 @@ function openDatabase(root) {
   return database;
 }
 
+function createAdmin() {
+  const configured = process.env.ADMIN_PIN?.trim();
+  const pin = configured || String(randomInt(1_000_000)).padStart(6,'0');
+  if (!configured) console.log('Admin PIN: ' + pin + ' (set ADMIN_PIN to choose your own)');
+  return {pin,tokens:new Set(),failures:0,lockedUntil:0};
+}
+
 export function createCompetitionApi(root) {
   const database = openDatabase(root);
   const env = {
+    ADMIN:createAdmin(),
     DB:{
       prepare(sql) {
         const statement = database.prepare(sql);

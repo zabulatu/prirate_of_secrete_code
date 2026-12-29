@@ -43,6 +43,13 @@
       "when": 1797480000000,
       "tag": "0005_kraken_course",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798540000000,
+      "tag": "0006_level_sets",
+      "breakpoints": true
     }
   ]
 }

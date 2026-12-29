@@ -9,6 +9,7 @@ function PlayScreen() {
       <div className="home-tools">
         <a id="round-link" className="button-link round-link" href="./round.html">รอบแข่งขัน</a>
         <button id="enable-music" className="music-link" type="button">♫ เปิดเพลง</button>
+        <button id="open-admin" className="music-link" type="button">Admin</button>
       </div>
       <div className="start-content">
         <h1 id="home-title" tabIndex="-1"><img src="/assets/pirate-game-logo.webp" alt="The Pirate of Secrets" width="1139" height="752" fetchPriority="high" /></h1>
@@ -414,6 +415,69 @@ function SummaryScreen() {
   );
 }
 
+function LevelEditorScreen() {
+  return (
+    <section id="editor-screen" className="editor-screen" aria-labelledby="editor-title" hidden>
+      <header className="editor-heading">
+        <h1 id="editor-title" tabIndex="-1">แก้ไขด่าน</h1>
+        <button id="editor-previous" type="button" aria-label="ด่านก่อนหน้า">‹</button>
+        <select id="editor-stage" aria-label="เลือกด่าน"></select>
+        <button id="editor-next" type="button" aria-label="ด่านถัดไป">›</button>
+      </header>
+      <div id="editor-board" className="editor-board" role="group" aria-label="เส้นทางของด่าน" aria-describedby="editor-hint"></div>
+      <div className="controls editor-controls">
+        <div className="blocks-panel">
+          <div id="editor-palette" className="palette" role="group" aria-label="บล็อกคำสั่ง"></div>
+        </div>
+        <div className="program-panel">
+          <h2>Program ของด่าน</h2>
+          <div id="editor-program" className="program" aria-label="คำตอบของด่าน" tabIndex="0">
+            <div id="editor-steps" className="program-steps"></div>
+          </div>
+          <p id="editor-message" className="editor-message" role="status"></p>
+          <div className="edit-actions">
+            <button id="editor-undo" type="button" aria-label="Undo ย้อนกลับ">↶</button>
+            <button id="editor-redo" type="button" aria-label="Redo ทำซ้ำ">↷</button>
+            <button id="editor-rotate" type="button">หมุนด่าน</button>
+            <button id="editor-default" type="button">คืนค่าเดิม</button>
+          </div>
+          <div className="edit-actions">
+            <button id="editor-test" type="button">ทดลองเล่น</button>
+            <button id="editor-save" className="primary" type="button">บันทึกด่าน</button>
+          </div>
+        </div>
+        <p id="editor-hint" className="editor-hint"></p>
+      </div>
+    </section>
+  );
+}
+
+function AdminControls() {
+  return (
+    <>
+      <div id="admin-bar" className="admin-bar" role="toolbar" aria-label="เครื่องมือ Admin" hidden>
+        <strong>Admin</strong>
+        <button id="admin-previous" type="button">‹ ด่านก่อน</button>
+        <button id="admin-skip" type="button">ข้ามด่าน ›</button>
+        <button id="admin-edit" type="button">แก้ไขด่าน</button>
+        <button id="admin-map" type="button">แผนที่เกาะ</button>
+        <button id="admin-exit" type="button">ออก</button>
+      </div>
+      <dialog id="admin-login" className="program-history admin-login" aria-labelledby="admin-login-title">
+        <form id="admin-login-form">
+          <h2 id="admin-login-title"><label htmlFor="admin-pin">รหัส Admin</label></h2>
+          <input id="admin-pin" type="password" autoComplete="off" required />
+          <p id="admin-login-message" role="status"></p>
+          <div className="finish-actions">
+            <button id="admin-cancel" type="button">ยกเลิก</button>
+            <button id="admin-submit" className="primary" type="submit">เข้าใช้งาน</button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
 export default function Game() {
   return (
     <main id="app">
@@ -430,6 +494,8 @@ export default function Game() {
       <SwordRewardScreen />
       <PearlRewardScreen />
       <SummaryScreen />
+      <LevelEditorScreen />
+      <AdminControls />
     </main>
   );
 }
