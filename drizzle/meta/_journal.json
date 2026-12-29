@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796018820000,
+      "tag": "0000_game_results",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796057700000,
+      "tag": "0001_competition_rounds",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796059800000,
+      "tag": "0002_competition_lobby",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796100662248,
+      "tag": "0003_varied_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796105252128,
+      "tag": "0004_challenge_timing",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797480000000,
+      "tag": "0005_kraken_course",
+      "breakpoints": true
+    }
+  ]
+}
